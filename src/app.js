@@ -948,17 +948,20 @@ function createNormal(prop, generator) {
     return { x: t.x + c * p.x - s * p.y, y: t.y + s * p.x + c * p.y };
   }
 
-  function cw_drawVirtualPoly(ctx, body, vtx, n_vtx) {
+  function cw_drawVirtualPoly(ctx, vtx, n_vtx, tx, ty, cos, sin) {
     // set strokestyle and fillstyle before call
     // call beginPath before call
 
-    var p0 = bodyWorldPoint(body, vtx[0]);
-    ctx.moveTo(p0.x, p0.y);
+    var p0x = tx + cos * vtx[0].x - sin * vtx[0].y;
+    var p0y = ty + sin * vtx[0].x + cos * vtx[0].y;
+    ctx.moveTo(p0x, p0y);
     for (var i = 1; i < n_vtx; i++) {
-      var p = bodyWorldPoint(body, vtx[i]);
-      ctx.lineTo(p.x, p.y);
+      ctx.lineTo(
+        tx + cos * vtx[i].x - sin * vtx[i].y,
+        ty + sin * vtx[i].x + cos * vtx[i].y
+      );
     }
-    ctx.lineTo(p0.x, p0.y);
+    ctx.lineTo(p0x, p0y);
   }
 
 
@@ -968,8 +971,8 @@ function createNormal(prop, generator) {
 
 
 
-  function cw_drawCircle(ctx, body, center, radius, color) {
-    var p = bodyWorldPoint(body, center);
+  function cw_drawCircle(ctx, body, radius, color) {
+    var p = body.translation();
     var angle = body.rotation();
     ctx.fillStyle = color;
 
@@ -1204,10 +1207,13 @@ function createNormal(prop, generator) {
       var b = wheels[i];
       var color = Math.round(255 - (255 * (b.density - wheelMinDensity)) / wheelDensityRange).toString();
       var rgbcolor = "rgb(" + color + "," + color + "," + color + ")";
-      cw_drawCircle(ctx, b, { x: 0, y: 0 }, b.radius, rgbcolor);
+      cw_drawCircle(ctx, b, b.radius, rgbcolor);
     }
 
     var chassis = myCar.car.car.chassis;
+    var chassisAngle = chassis.rotation();
+    var chassisCos = Math.cos(chassisAngle);
+    var chassisSin = Math.sin(chassisAngle);
 
     if (myCar.is_elite) {
       ctx.strokeStyle = "#3F72AF";
@@ -1219,7 +1225,10 @@ function createNormal(prop, generator) {
     ctx.beginPath();
 
     for (var p = 0; p < chassis.parts.length; p++) {
-      cw_drawVirtualPoly(ctx, chassis, chassis.parts[p], 3);
+      cw_drawVirtualPoly(
+        ctx, chassis.parts[p], 3,
+        myCarPos.x, myCarPos.y, chassisCos, chassisSin
+      );
     }
     ctx.fill();
     ctx.stroke();
