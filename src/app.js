@@ -315,7 +315,7 @@ function createNormal(prop, generator) {
     vertex_list.push({ x: vertexs[10], y: -vertexs[11] });
 
     var body = world.createRigidBody(
-      RAPIER.RigidBodyDesc.dynamic().setTranslation(0.0, CHASSIS_START_Y).setCcdEnabled(true)
+      RAPIER.RigidBodyDesc.dynamic().setTranslation(0.0, CHASSIS_START_Y)
     );
 
     var parts = [];
