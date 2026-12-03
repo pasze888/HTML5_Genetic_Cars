@@ -217,7 +217,7 @@ function createNormal(prop, generator) {
       var box2dfps = 60;
       return {
         gravity: { y: 0 }, doSleep: true, floorseed: "abc",
-        maxFloorTiles: 200, mutable_floor: false, motorSpeed: 20,
+        maxFloorTiles: 200, floorMode: "fixed", motorSpeed: 20,
         box2dfps: box2dfps, max_car_health: box2dfps * 10,
         tileDimensions: { width: 1.5, height: 0.15 }
       };
@@ -1310,7 +1310,7 @@ function createNormal(prop, generator) {
     floorseed: string,
     tileDimensions,
     maxFloorTiles,
-    mutable_floor: boolean
+    floorMode: "fixed" | "mutable" | "flat"
   }
   
   */
@@ -1326,7 +1326,7 @@ function createNormal(prop, generator) {
       world_def.floorseed,
       world_def.tileDimensions,
       world_def.maxFloorTiles,
-      world_def.mutable_floor
+      world_def.floorMode
     );
 
     var last_tile = floorTiles[
@@ -1342,23 +1342,23 @@ function createNormal(prop, generator) {
     };
   }
 
-  function cw_createFloor(world, floorseed, dimensions, maxFloorTiles, mutable_floor) {
+  function cw_createFloor(world, floorseed, dimensions, maxFloorTiles, floorMode) {
     var last_tile = null;
     var tile_position = { x: -5, y: 0 };
     var cw_floorTiles = [];
     Math.seedrandom(floorseed);
     for (var k = 0; k < maxFloorTiles; k++) {
-      if (!mutable_floor) {
-        // keep old impossible tracks if not using mutable floors
-        last_tile = cw_createFloorTile(
-          dimensions, tile_position, (Math.random() * 3 - 1.5) * 1.5 * k / maxFloorTiles
-        );
-      } else {
+      var angle;
+      if (floorMode === "flat") {
+        angle = 0;
+      } else if (floorMode === "mutable") {
         // if path is mutable over races, create smoother tracks
-        last_tile = cw_createFloorTile(
-          dimensions, tile_position, (Math.random() * 3 - 1.5) * 1.2 * k / maxFloorTiles
-        );
+        angle = (Math.random() * 3 - 1.5) * 1.2 * k / maxFloorTiles;
+      } else {
+        // keep old impossible tracks for the default fixed floor
+        angle = (Math.random() * 3 - 1.5) * 1.5 * k / maxFloorTiles;
       }
+      last_tile = cw_createFloorTile(dimensions, tile_position, angle);
       cw_floorTiles.push(last_tile);
       tile_position = last_tile.worldVerts[3];
     }
@@ -1423,7 +1423,7 @@ function createNormal(prop, generator) {
    * world/run.js
    * ------------------------------------------------------------------------- */
   function worldRun(world_def, defs, listeners) {
-    if (world_def.mutable_floor) {
+    if (world_def.floorMode === "mutable") {
       // GHOST DISABLED
       world_def.floorseed = btoa(Math.seedrandom());
     }
@@ -1564,7 +1564,7 @@ function createNormal(prop, generator) {
     floorseed: btoa(Math.seedrandom()),
     tileDimensions: { x: 1.5, y: 0.15 },
     maxFloorTiles: 200,
-    mutable_floor: false,
+    floorMode: "fixed",
     box2dfps: box2dfps,
     motorSpeed: 20,
     max_car_health: max_car_health,
@@ -1927,7 +1927,7 @@ function createNormal(prop, generator) {
     generationState = manageRound.nextGeneration(
       generationState, results, generationConfig()
     );
-    if (world_def.mutable_floor) {
+    if (world_def.floorMode === "mutable") {
       ghost = null;
       world_def.floorseed = btoa(Math.seedrandom());
     } else {
@@ -2215,7 +2215,7 @@ function createNormal(prop, generator) {
 
   document.querySelector("#floor").addEventListener("change", function (e) {
     var elem = e.target
-    cw_setMutableFloor(elem.options[elem.selectedIndex].value)
+    cw_setFloorMode(elem.options[elem.selectedIndex].value)
   });
 
   document.querySelector("#gravity").addEventListener("change", function (e) {
@@ -2236,8 +2236,9 @@ function createNormal(prop, generator) {
     generationConfig.constants.mutation_range = parseFloat(range);
   }
 
-  function cw_setMutableFloor(choice) {
-    world_def.mutable_floor = (choice == 1);
+  function cw_setFloorMode(choice) {
+    var modes = ["fixed", "mutable", "flat"];
+    world_def.floorMode = modes[parseInt(choice, 10)] || "fixed";
   }
 
   function cw_setGravity(choice) {
