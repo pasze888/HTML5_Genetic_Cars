@@ -1055,10 +1055,13 @@ function createNormal(prop, generator) {
       var nextState = cw_storeGraphScores(
         lastState, scores, generationSize
       );
+      var graphMax = cw_graphMax(nextState);
+      var yScale = graphheight / graphMax;
       cw_clearGraphics(graphcanvas, graphctx, graphwidth, graphheight);
-      cw_plotAverage(nextState, graphctx);
-      cw_plotElite(nextState, graphctx);
-      cw_plotTop(nextState, graphctx);
+      cw_plotAverage(nextState, graphctx, yScale);
+      cw_plotElite(nextState, graphctx, yScale);
+      cw_plotTop(nextState, graphctx, yScale);
+      cw_updateGraphScale(graphMax);
       cw_listTopScores(topScoresElem, nextState);
       return nextState;
     },
@@ -1081,40 +1084,61 @@ function createNormal(prop, generator) {
     }
   }
 
-  function cw_plotTop(state, graphctx) {
+  function cw_plotTop(state, graphctx, yScale) {
     var cw_graphTop = state.cw_graphTop;
     var graphsize = cw_graphTop.length;
     graphctx.strokeStyle = "#C83B3B";
     graphctx.beginPath();
     graphctx.moveTo(0, 0);
     for (var k = 0; k < graphsize; k++) {
-      graphctx.lineTo(400 * (k + 1) / graphsize, cw_graphTop[k]);
+      graphctx.lineTo(400 * (k + 1) / graphsize, cw_graphTop[k] * yScale);
     }
     graphctx.stroke();
   }
 
-  function cw_plotElite(state, graphctx) {
+  function cw_plotElite(state, graphctx, yScale) {
     var cw_graphElite = state.cw_graphElite;
     var graphsize = cw_graphElite.length;
     graphctx.strokeStyle = "#7BC74D";
     graphctx.beginPath();
     graphctx.moveTo(0, 0);
     for (var k = 0; k < graphsize; k++) {
-      graphctx.lineTo(400 * (k + 1) / graphsize, cw_graphElite[k]);
+      graphctx.lineTo(400 * (k + 1) / graphsize, cw_graphElite[k] * yScale);
     }
     graphctx.stroke();
   }
 
-  function cw_plotAverage(state, graphctx) {
+  function cw_plotAverage(state, graphctx, yScale) {
     var cw_graphAverage = state.cw_graphAverage;
     var graphsize = cw_graphAverage.length;
     graphctx.strokeStyle = "#3F72AF";
     graphctx.beginPath();
     graphctx.moveTo(0, 0);
     for (var k = 0; k < graphsize; k++) {
-      graphctx.lineTo(400 * (k + 1) / graphsize, cw_graphAverage[k]);
+      graphctx.lineTo(400 * (k + 1) / graphsize, cw_graphAverage[k] * yScale);
     }
     graphctx.stroke();
+  }
+
+  function cw_graphMax(state) {
+    var max = 0;
+    var series = [state.cw_graphTop, state.cw_graphElite, state.cw_graphAverage];
+    for (var s = 0; s < series.length; s++) {
+      for (var i = 0; i < series[s].length; i++) {
+        if (series[s][i] > max) {
+          max = series[s][i];
+        }
+      }
+    }
+    return Math.max(10, Math.ceil(max * 1.1 / 10) * 10);
+  }
+
+  function cw_updateGraphScale(graphMax) {
+    document.getElementById("s100").textContent = Math.round(graphMax);
+    document.getElementById("s75").textContent = Math.round(graphMax * 0.75);
+    document.getElementById("s50").textContent = Math.round(graphMax * 0.5);
+    document.getElementById("s25").textContent = Math.round(graphMax * 0.25);
+    document.getElementById("s0").textContent = "0";
   }
 
 
