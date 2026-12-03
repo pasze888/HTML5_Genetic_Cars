@@ -257,12 +257,20 @@ function createNormal(prop, generator) {
 
     var wheelCount = car_def.wheel_radius.length;
 
+    // Spawn each wheel exactly at its chassis anchor. Creating it at the
+    // world origin leaves a large initial joint error, which Rapier resolves
+    // with a single huge impulse and launches the car.
+    var chassisStartY = 4.0;
+
     instance.wheels = [];
     for (i = 0; i < wheelCount; i++) {
+      var anchor = instance.chassis.vertex_list[car_def.wheel_vertex[i]];
       instance.wheels[i] = createWheel(
         world,
         car_def.wheel_radius[i],
-        car_def.wheel_density[i]
+        car_def.wheel_density[i],
+        anchor.x,
+        chassisStartY + anchor.y
       );
     }
 
@@ -345,9 +353,9 @@ function createNormal(prop, generator) {
     world.createCollider(collider, body);
   }
 
-  function createWheel(world, radius, density) {
+  function createWheel(world, radius, density, x, y) {
     var body = world.createRigidBody(
-      RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0)
+      RAPIER.RigidBodyDesc.dynamic().setTranslation(x, y)
     );
 
     var collider = RAPIER.ColliderDesc.ball(radius)
