@@ -1136,7 +1136,7 @@ function createNormal(prop, generator) {
   function cw_listTopScores(elem, state) {
     var cw_topScores = state.cw_topScores;
     var ts = elem;
-    ts.innerHTML = "<b>Top Scores:</b><br />";
+    ts.innerHTML = "<b>最佳成绩：</b><br />";
     cw_topScores.sort(function (a, b) {
       if (a.v > b.v) {
         return -1
@@ -1151,7 +1151,7 @@ function createNormal(prop, generator) {
       var score = Math.round(topScore.v * 100) / 100;
       var distance = "d:" + Math.round(topScore.x * 100) / 100;
       var yrange = "h:" + Math.round(topScore.y2 * 100) / 100 + "/" + Math.round(topScore.y * 100) / 100 + "m";
-      var gen = "(Gen " + cw_topScores[k].i + ")"
+      var gen = "(第 " + cw_topScores[k].i + " 代)"
 
       ts.innerHTML += [n, score, distance, yrange, gen].join(" ") + "<br />";
     }
@@ -1569,8 +1569,8 @@ function createNormal(prop, generator) {
   var nextGameTick = (new Date).getTime();
 
   function showDistance(distance, height) {
-    distanceMeter.innerHTML = distance + " meters<br />";
-    heightMeter.innerHTML = height + " meters";
+    distanceMeter.innerHTML = distance + " 米<br />";
+    heightMeter.innerHTML = height + " 米";
     if (distance > minimapfogdistance) {
       fogdistance.width = 800 - Math.round(distance + 15) * minimapscale + "px";
       minimapfogdistance = distance;
@@ -1988,7 +1988,7 @@ function createNormal(prop, generator) {
 
   function restoreProgress() {
     if (typeof localStorage.cw_savedGeneration == 'undefined' || localStorage.cw_savedGeneration == null) {
-      alert("No saved progress found");
+      alert("未找到已保存的进度");
       return;
     }
     cw_stopSimulation();
@@ -2014,7 +2014,7 @@ function createNormal(prop, generator) {
   })
 
   function cw_confirmResetWorld() {
-    if (confirm('Really reset world?')) {
+    if (confirm('确定要重置世界吗？')) {
       cw_resetWorld();
     } else {
       return false;
@@ -2058,10 +2058,10 @@ function createNormal(prop, generator) {
   function cw_toggleGhostReplay(button) {
     if (cw_ghostReplayInterval == null) {
       cw_startGhostReplay();
-      button.value = "Resume simulation";
+      button.value = "继续模拟";
     } else {
       cw_stopGhostReplay();
-      button.value = "View top replay";
+      button.value = "查看最佳回放";
     }
   }
   // ghost replay stuff END
