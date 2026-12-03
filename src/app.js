@@ -216,15 +216,6 @@ function createNormal(prop, generator) {
   var carConstruct = (function () {
     var carConstants = carConstantsData;
 
-    function worldDef() {
-      var box2dfps = 60;
-      return {
-        gravity: { y: 0 }, doSleep: true, floorseed: "abc",
-        maxFloorTiles: 200, floorMode: "fixed", motorSpeed: 20,
-        box2dfps: box2dfps, max_car_health: box2dfps * 10,
-        tileDimensions: { width: 1.5, height: 0.15 }
-      };
-    }
     function getCarConstants() { return carConstants; }
     function generateSchema(values) {
       return {
@@ -235,7 +226,7 @@ function createNormal(prop, generator) {
         wheel_vertex: { type: "shuffle", length: 8, limit: values.wheelCount, factor: 1 },
       };
     }
-    return { worldDef: worldDef, carConstants: getCarConstants, generateSchema: generateSchema };
+    return { carConstants: getCarConstants, generateSchema: generateSchema };
   })();
 
 
@@ -1048,7 +1039,7 @@ function createNormal(prop, generator) {
 
 
   var graph_fns = {
-    plotGraphs: function (graphElem, topScoresElem, scatterPlotElem, lastState, scores, config) {
+    plotGraphs: function (graphElem, topScoresElem, lastState, scores, config) {
       lastState = lastState || {};
       var generationSize = scores.length
       var graphcanvas = graphElem;
@@ -1309,7 +1300,6 @@ function createNormal(prop, generator) {
   
   world_def = {
     gravity: {x, y},
-    doSleep: boolean,
     floorseed: string,
     tileDimensions,
     maxFloorTiles,
@@ -1337,7 +1327,6 @@ function createNormal(prop, generator) {
     ];
     var tile_position = last_tile.worldVerts[3];
     var finishLine = tile_position.x + 5;
-    world.finishLine = finishLine;
     return {
       world: world,
       floorTiles: floorTiles,
@@ -1450,6 +1439,7 @@ function createNormal(prop, generator) {
         if (alivecars.length === 0) {
           throw new Error("no more cars");
         }
+        uiTick++;
         scene.world.step();
         listeners.preCarStep();
         alivecars = alivecars.filter(function (car) {
@@ -1563,7 +1553,6 @@ function createNormal(prop, generator) {
 
   var world_def = {
     gravity: { x: 0.0, y: -9.81 },
-    doSleep: true,
     floorseed: btoa(Math.seedrandom()),
     tileDimensions: { x: 1.5, y: 0.15 },
     maxFloorTiles: 200,
@@ -1599,6 +1588,8 @@ function createNormal(prop, generator) {
 
   // ======== Activity State ====
   var currentRunner;
+  var uiTick = 0;
+  var UI_UPDATE_EVERY = 3;
   var loops = 0;
   var nextGameTick = (new Date).getTime();
 
@@ -1845,10 +1836,12 @@ function createNormal(prop, generator) {
 
   function simulationStep() {
     currentRunner.step();
-    showDistance(
-      Math.round(leaderPosition.x * 100) / 100,
-      Math.round(leaderPosition.y * 100) / 100
-    );
+    if (uiTick % UI_UPDATE_EVERY === 0) {
+      showDistance(
+        Math.round(leaderPosition.x * 100) / 100,
+        Math.round(leaderPosition.y * 100) / 100
+      );
+    }
   }
 
   function gameLoop() {
@@ -1869,12 +1862,19 @@ function createNormal(prop, generator) {
     var position = car.getPosition();
 
     ghost_add_replay_frame(car.replay, car.car.car);
-    car.minimapmarker.style.left = Math.round((position.x + 5) * minimapscale) + "px";
-    car.healthBar.width = Math.round((car.car.state.health / max_car_health) * 100) + "%";
+
     if (position.x > leaderPosition.x) {
       leaderPosition = position;
       leaderPosition.leader = k;
     }
+
+    // DOM writes are throttled; leader tracking above stays per-step.
+    if (uiTick % UI_UPDATE_EVERY !== 0) {
+      return;
+    }
+
+    car.minimapmarker.style.left = Math.round((position.x + 5) * minimapscale) + "px";
+    car.healthBar.width = Math.round((car.car.state.health / max_car_health) * 100) + "%";
   }
 
   function cw_findLeader() {
@@ -1911,7 +1911,6 @@ function createNormal(prop, generator) {
     graphState = plot_graphs(
       document.getElementById("graphcanvas"),
       document.getElementById("topscores"),
-      null,
       graphState,
       results
     );
