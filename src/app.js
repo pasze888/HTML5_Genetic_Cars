@@ -1429,7 +1429,12 @@ function createNormal(prop, generator) {
   function worldRun(world_def, defs, listeners) {
     if (world_def.floorMode === "mutable") {
       // GHOST DISABLED
-      world_def.floorseed = btoa(Math.seedrandom());
+      if (world_def.deterministic) {
+        world_def.floorseed =
+          "floor:" + world_def.seedBase + ":" + (generationState ? generationState.counter : 0);
+      } else {
+        world_def.floorseed = btoa(Math.seedrandom());
+      }
     }
 
     var scene = setupScene(world_def);
@@ -1566,6 +1571,8 @@ function createNormal(prop, generator) {
   var world_def = {
     gravity: { x: 0.0, y: -9.81 },
     floorseed: btoa(Math.seedrandom()),
+    seedBase: "",
+    deterministic: false,
     tileDimensions: { x: 1.5, y: 0.15 },
     maxFloorTiles: 200,
     floorMode: "fixed",
@@ -1934,18 +1941,22 @@ function createNormal(prop, generator) {
     camera.pos.x = camera.pos.y = 0;
     cw_setCameraTarget(-1);
 
-    // Reset the Math.random seed to true randomness before generating the next generation.
-    // If we don't do this, the mutations will use the exact same deterministic pseudorandom
-    // sequence that the physics engine used for the floor, resulting in exact identical clones
-    // every generation if the parents happen to have the same scores.
-    Math.seedrandom();
+    // Reset Math.random before generating the next generation. In
+    // deterministic mode derive a per-generation stream from the seed.
+    if (world_def.deterministic) {
+      Math.seedrandom(
+        "generation:" + world_def.seedBase + ":" + (generationState.counter + 1)
+      );
+    } else {
+      Math.seedrandom();
+    }
 
     generationState = manageRound.nextGeneration(
       generationState, results, generationConfig()
     );
     if (world_def.floorMode === "mutable") {
       ghost = null;
-      world_def.floorseed = btoa(Math.seedrandom());
+      // floorseed is derived per generation in worldRun
     } else {
       ghost_reset_ghost(ghost);
     }
@@ -1986,11 +1997,23 @@ function createNormal(prop, generator) {
   function cw_resetWorld() {
     doDraw = true;
     cw_stopSimulation();
-    world_def.floorseed = document.getElementById("newseed").value;
+
+    var seed = document.getElementById("newseed").value.trim();
+    if (seed) {
+      world_def.deterministic = true;
+      world_def.seedBase = seed;
+      world_def.floorseed = seed;
+      Math.seedrandom("population:" + seed);
+    } else {
+      world_def.deterministic = false;
+      world_def.seedBase = "";
+      world_def.floorseed = btoa(Math.seedrandom());
+      Math.seedrandom();
+    }
+
     cw_clearPopulationWorld();
     cw_resetPopulationUI();
 
-    Math.seedrandom();
     cw_generationZero();
     currentRunner = worldRun(
       world_def, generationState.generation, uiListeners
@@ -2034,7 +2057,11 @@ function createNormal(prop, generator) {
     cw_stopSimulation();
     cw_clearPopulationWorld();
     cw_resetPopulationUI();
-    Math.seedrandom();
+    if (world_def.deterministic) {
+      Math.seedrandom("population:" + world_def.seedBase);
+    } else {
+      Math.seedrandom();
+    }
     cw_generationZero();
     ghost = ghost_create_ghost();
     currentRunner = worldRun(world_def, generationState.generation, uiListeners);
@@ -2050,6 +2077,8 @@ function createNormal(prop, generator) {
     localStorage.cw_ghost = JSON.stringify(ghost);
     localStorage.cw_topScores = JSON.stringify(graphState.cw_topScores);
     localStorage.cw_floorSeed = world_def.floorseed;
+    localStorage.cw_seedBase = world_def.seedBase;
+    localStorage.cw_deterministic = world_def.deterministic ? "1" : "0";
   }
 
   function restoreProgress() {
@@ -2064,7 +2093,10 @@ function createNormal(prop, generator) {
     ghost = JSON.parse(localStorage.cw_ghost);
     graphState.cw_topScores = JSON.parse(localStorage.cw_topScores);
     world_def.floorseed = localStorage.cw_floorSeed;
-    document.getElementById("newseed").value = world_def.floorseed;
+    world_def.seedBase = localStorage.cw_seedBase || world_def.floorseed;
+    world_def.deterministic = localStorage.cw_deterministic === "1";
+    document.getElementById("newseed").value =
+      world_def.deterministic ? world_def.seedBase : world_def.floorseed;
 
     currentRunner = worldRun(world_def, generationState.generation, uiListeners);
     setupCarUI();
@@ -2163,6 +2195,8 @@ function createNormal(prop, generator) {
     mmm.parentNode.removeChild(mmm);
     hbar.parentNode.removeChild(hbar);
     world_def.floorseed = btoa(Math.seedrandom());
+    world_def.seedBase = world_def.floorseed;
+    world_def.deterministic = false;
     cw_generationZero();
     ghost = ghost_create_ghost();
     resetCarUI();
