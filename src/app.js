@@ -318,7 +318,7 @@ function createNormal(prop, generator) {
     vertex_list.push({ x: vertexs[10], y: -vertexs[11] });
 
     var body = world.createRigidBody(
-      RAPIER.RigidBodyDesc.dynamic().setTranslation(0.0, 4.0)
+      RAPIER.RigidBodyDesc.dynamic().setTranslation(0.0, 4.0).setCcdEnabled(true)
     );
 
     body.density = density;
@@ -357,7 +357,7 @@ function createNormal(prop, generator) {
 
   function createWheel(world, radius, density, x, y) {
     var body = world.createRigidBody(
-      RAPIER.RigidBodyDesc.dynamic().setTranslation(x, y)
+      RAPIER.RigidBodyDesc.dynamic().setTranslation(x, y).setCcdEnabled(true)
     );
 
     var collider = RAPIER.ColliderDesc.ball(radius)
@@ -1360,40 +1360,44 @@ function createNormal(prop, generator) {
       if (!mutable_floor) {
         // keep old impossible tracks if not using mutable floors
         last_tile = cw_createFloorTile(
-          world, dimensions, tile_position, (Math.random() * 3 - 1.5) * 1.5 * k / maxFloorTiles
+          dimensions, tile_position, (Math.random() * 3 - 1.5) * 1.5 * k / maxFloorTiles
         );
       } else {
         // if path is mutable over races, create smoother tracks
         last_tile = cw_createFloorTile(
-          world, dimensions, tile_position, (Math.random() * 3 - 1.5) * 1.2 * k / maxFloorTiles
+          dimensions, tile_position, (Math.random() * 3 - 1.5) * 1.2 * k / maxFloorTiles
         );
       }
       cw_floorTiles.push(last_tile);
       tile_position = last_tile.worldVerts[3];
     }
+
+    // One polyline collider for the whole track instead of one body per tile.
+    var points = [];
+    points.push(
+      cw_floorTiles[0].worldVerts[0].x,
+      cw_floorTiles[0].worldVerts[0].y
+    );
+    for (var i = 0; i < cw_floorTiles.length; i++) {
+      points.push(
+        cw_floorTiles[i].worldVerts[3].x,
+        cw_floorTiles[i].worldVerts[3].y
+      );
+    }
+
+    var floorBody = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+    world.createCollider(
+      RAPIER.ColliderDesc.polyline(new Float32Array(points))
+        .setFriction(0.5)
+        .setCollisionGroups(FLOOR_COLLISION_GROUPS),
+      floorBody
+    );
+
     return cw_floorTiles;
   }
 
 
-  function cw_createFloorTile(world, dim, position, angle) {
-    var body = world.createRigidBody(
-      RAPIER.RigidBodyDesc.fixed().setTranslation(position.x, position.y)
-    );
-
-    // Rapier applies a collider's translation in body space, unrotated.
-    // Rotate the local center ourselves so the collider lands exactly on
-    // the rotated tile polygon used for rendering and tile chaining.
-    var dx = dim.x / 2, dy = -dim.y / 2;
-    var cos = Math.cos(angle), sin = Math.sin(angle);
-
-    var collider = RAPIER.ColliderDesc.cuboid(dim.x / 2, dim.y / 2)
-      .setTranslation(cos * dx - sin * dy, sin * dx + cos * dy)
-      .setRotation(angle)
-      .setFriction(0.5)
-      .setCollisionGroups(FLOOR_COLLISION_GROUPS);
-
-    world.createCollider(collider, body);
-
+  function cw_createFloorTile(dim, position, angle) {
     var coords = new Array();
     coords.push({ x: 0, y: 0 });
     coords.push({ x: 0, y: -dim.y });
@@ -1408,7 +1412,6 @@ function createNormal(prop, generator) {
     });
 
     return {
-      body: body,
       verts: newcoords,
       worldVerts: worldVerts,
       position: position
@@ -1512,6 +1515,7 @@ function createNormal(prop, generator) {
 
   var doDraw = true;
   var cw_paused = false;
+  var debugRenderEnabled = false;
   var cw_animationFrameId = null;
 
   var box2dfps = 60;
@@ -1656,6 +1660,25 @@ function createNormal(prop, generator) {
     cw_drawFloor(ctx, camera, floorTiles);
     ghost_draw_frame(ctx, ghost, camera);
     cw_drawCars();
+    cw_drawDebugWorld(ctx);
+    ctx.restore();
+  }
+
+  function cw_drawDebugWorld(ctx) {
+    if (!debugRenderEnabled || !currentRunner) {
+      return;
+    }
+    var buffers = currentRunner.scene.world.debugRender();
+    var v = buffers.vertices;
+    ctx.save();
+    ctx.lineWidth = 1 / camera.zoom;
+    ctx.strokeStyle = "rgba(0, 200, 255, 0.9)";
+    ctx.beginPath();
+    for (var i = 0; i + 3 < v.length; i += 4) {
+      ctx.moveTo(v[i], v[i + 1]);
+      ctx.lineTo(v[i + 2], v[i + 3]);
+    }
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -1710,6 +1733,7 @@ function createNormal(prop, generator) {
       ctx.translate(200 - (camera.pos.x * zoom), 200 + (camera.pos.y * zoom));
       ctx.scale(zoom, -zoom);
       cw_drawFloor(ctx, camera, floorTiles);
+      cw_drawDebugWorld(ctx);
       ctx.restore();
       return;
     }
@@ -1730,6 +1754,7 @@ function createNormal(prop, generator) {
     ghost_draw_frame(ctx, ghost, camera);
     ghost_move_frame(ghost);
     cw_drawFloor(ctx, camera, floorTiles);
+    cw_drawDebugWorld(ctx);
     ctx.restore();
   }
 
@@ -2042,6 +2067,10 @@ function createNormal(prop, generator) {
     resetCarUI();
     cw_startSimulation();
   }
+
+  document.querySelector("#debug-render").addEventListener("change", function (e) {
+    debugRenderEnabled = e.target.checked;
+  });
 
   document.querySelector("#confirm-reset").addEventListener("click", function () {
     cw_confirmResetWorld()
