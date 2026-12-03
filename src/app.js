@@ -1348,7 +1348,7 @@ function createNormal(prop, generator) {
 
     var world = new RAPIER.World({ x: 0, y: world_def.gravity.y });
     world.timestep = 1 / world_def.box2dfps;
-    world.numSolverIterations = 8;
+    world.numSolverIterations = world_def.solverIterations;
 
     var floorTiles = cw_createFloor(
       world,
@@ -1601,6 +1601,9 @@ function createNormal(prop, generator) {
     maxFloorTiles: 200,
     floorMode: "fixed",
     box2dfps: box2dfps,
+    // Benchmarked 4/6/8 iterations: step cost is dominated by collision
+    // handling here, so keep 8 for the best constraint stability.
+    solverIterations: 8,
     motorSpeed: 20,
     max_car_health: max_car_health,
     schema: generationConfig.constants.schema
