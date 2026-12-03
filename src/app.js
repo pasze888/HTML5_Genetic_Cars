@@ -1371,8 +1371,14 @@ function createNormal(prop, generator) {
       RAPIER.RigidBodyDesc.fixed().setTranslation(position.x, position.y)
     );
 
+    // Rapier applies a collider's translation in body space, unrotated.
+    // Rotate the local center ourselves so the collider lands exactly on
+    // the rotated tile polygon used for rendering and tile chaining.
+    var dx = dim.x / 2, dy = -dim.y / 2;
+    var cos = Math.cos(angle), sin = Math.sin(angle);
+
     var collider = RAPIER.ColliderDesc.cuboid(dim.x / 2, dim.y / 2)
-      .setTranslation(dim.x / 2, -dim.y / 2)
+      .setTranslation(cos * dx - sin * dy, sin * dx + cos * dy)
       .setRotation(angle)
       .setFriction(0.5)
       .setCollisionGroups(FLOOR_COLLISION_GROUPS);
