@@ -2068,12 +2068,20 @@ function createNormal(prop, generator) {
     fastForward()
   });
 
-  document.querySelector("#save-progress").addEventListener("click", function () {
-    saveProgress()
+  document.querySelector("#export-population").addEventListener("click", function () {
+    exportPopulation()
   });
 
-  document.querySelector("#restore-progress").addEventListener("click", function () {
-    restoreProgress()
+  document.querySelector("#import-population").addEventListener("click", function () {
+    document.querySelector("#import-file").click();
+  });
+
+  document.querySelector("#import-file").addEventListener("change", function (e) {
+    var file = e.target.files && e.target.files[0];
+    if (file) {
+      importPopulation(file);
+    }
+    e.target.value = "";
   });
 
   document.querySelector("#toggle-display").addEventListener("click", function () {
@@ -2098,40 +2106,90 @@ function createNormal(prop, generator) {
     cw_startSimulation();
   })
 
-  function saveProgress() {
-    localStorage.cw_savedGeneration = JSON.stringify(generationState.generation);
-    localStorage.cw_genCounter = generationState.counter;
-    localStorage.cw_ghost = JSON.stringify(ghost);
-    localStorage.cw_topScores = JSON.stringify(graphState.cw_topScores);
-    localStorage.cw_floorSeed = world_def.floorseed;
-    localStorage.cw_seedBase = world_def.seedBase;
-    localStorage.cw_deterministic = world_def.deterministic ? "1" : "0";
+  function exportPopulation() {
+    var data = {
+      version: 1,
+      generation: generationState.counter,
+      population: generationState.generation,
+      floorSeed: world_def.floorseed,
+      seedBase: world_def.seedBase,
+      deterministic: world_def.deterministic,
+      floorMode: world_def.floorMode
+    };
+    var blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    var url = URL.createObjectURL(blob);
+    var link = document.createElement("a");
+    link.href = url;
+    link.download = "genetic-cars-gen-" + generationState.counter + ".json";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 0);
   }
 
-  function restoreProgress() {
-    if (typeof localStorage.cw_savedGeneration == 'undefined' || localStorage.cw_savedGeneration == null) {
-      alert("未找到已保存的进度");
-      return;
-    }
-    cw_stopSimulation();
-    cw_clearPopulationWorld();
-    generationState.generation = JSON.parse(localStorage.cw_savedGeneration);
-    generationState.counter = localStorage.cw_genCounter;
-    ghost = JSON.parse(localStorage.cw_ghost);
-    graphState.cw_topScores = JSON.parse(localStorage.cw_topScores);
-    world_def.floorseed = localStorage.cw_floorSeed;
-    world_def.seedBase = localStorage.cw_seedBase || world_def.floorseed;
-    world_def.deterministic = localStorage.cw_deterministic === "1";
-    document.getElementById("newseed").value =
-      world_def.deterministic ? world_def.seedBase : world_def.floorseed;
+  function importPopulation(file) {
+    var reader = new FileReader();
+    reader.onload = function () {
+      try {
+        var data = JSON.parse(reader.result);
+        var population = data.population;
+        var expected = generationConfig.constants.generationSize;
+        var schema = generationConfig.constants.schema;
 
-    currentRunner = worldRun(world_def, generationState.generation, uiListeners);
-    setupCarUI();
-    cw_drawMiniMap();
-    Math.seedrandom();
+        if (!Array.isArray(population) || population.length !== expected) {
+          throw new Error("种群数量必须为 " + expected);
+        }
+        population.forEach(function (def, i) {
+          if (!def || typeof def !== "object") {
+            throw new Error("第 " + i + " 个个体无效");
+          }
+          Object.keys(schema).forEach(function (key) {
+            if (!Array.isArray(def[key]) || def[key].length !== schema[key].length) {
+              throw new Error("第 " + i + " 个个体缺少有效的 " + key);
+            }
+          });
+          def.index = i;
+          if (typeof def.is_elite !== "boolean") {
+            def.is_elite = false;
+          }
+        });
 
-    resetCarUI();
-    cw_startSimulation();
+        cw_stopSimulation();
+        cw_clearPopulationWorld();
+        cw_resetPopulationUI();
+
+        generationState.generation = population;
+        generationState.counter = parseInt(data.generation, 10) || 0;
+
+        world_def.floorseed = typeof data.floorSeed === "string"
+          ? data.floorSeed : world_def.floorseed;
+        world_def.seedBase = typeof data.seedBase === "string"
+          ? data.seedBase : "";
+        world_def.deterministic = data.deterministic === true;
+
+        var floorValues = { fixed: "0", mutable: "1", flat: "2" };
+        if (floorValues.hasOwnProperty(data.floorMode)) {
+          world_def.floorMode = data.floorMode;
+          document.getElementById("floor").value = floorValues[data.floorMode];
+        }
+
+        document.getElementById("newseed").value =
+          world_def.deterministic ? world_def.seedBase : world_def.floorseed;
+
+        currentRunner = worldRun(world_def, generationState.generation, uiListeners);
+        ghost = ghost_create_ghost();
+        setupCarUI();
+        cw_drawMiniMap();
+        resetCarUI();
+        cw_startSimulation();
+      } catch (err) {
+        alert("导入失败：" + err.message);
+      }
+    };
+    reader.onerror = function () {
+      alert("读取文件失败");
+    };
+    reader.readAsText(file);
   }
 
   document.querySelector("#debug-render").addEventListener("change", function (e) {
