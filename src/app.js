@@ -2,7 +2,14 @@
  * HTML5 Genetic Cars - Single-file bundle (no npm/browserify required)
  * Open index.html directly in a browser.
  * ========================================================================== */
+import RAPIER from '../lib/rapier2d-compat.js';
+
 (function () {
+
+  // Box2D used groupIndex -1 so car parts never collided with each other.
+  // Rapier collision groups: membership << 16 | filter mask.
+  var CAR_COLLISION_GROUPS = (0x0002 << 16) | 0x0001;
+  var FLOOR_COLLISION_GROUPS = (0x0001 << 16) | 0xFFFF;
 
   /* -------------------------------------------------------------------------
    * machine-learning/random.js
@@ -233,7 +240,7 @@ function createNormal(prop, generator) {
    * car-schema/def-to-car.js
    * ------------------------------------------------------------------------- */
   /*
-    globals b2RevoluteJointDef b2Vec2 b2BodyDef b2Body b2FixtureDef b2PolygonShape b2CircleShape
+    Rapier 2D translation of the original Box2D car factory.
   */
 
 
@@ -259,25 +266,32 @@ function createNormal(prop, generator) {
       );
     }
 
-    var carmass = instance.chassis.GetMass();
+    var carmass = instance.chassis.mass();
     for (i = 0; i < wheelCount; i++) {
-      carmass += instance.wheels[i].GetMass();
+      carmass += instance.wheels[i].mass();
     }
-
-    var joint_def = new b2RevoluteJointDef();
 
     for (i = 0; i < wheelCount; i++) {
       var torque = carmass * -constants.gravity.y / car_def.wheel_radius[i];
 
       var randvertex = instance.chassis.vertex_list[car_def.wheel_vertex[i]];
-      joint_def.localAnchorA.Set(randvertex.x, randvertex.y);
-      joint_def.localAnchorB.Set(0, 0);
-      joint_def.maxMotorTorque = torque;
-      joint_def.motorSpeed = -constants.motorSpeed;
-      joint_def.enableMotor = true;
-      joint_def.bodyA = instance.chassis;
-      joint_def.bodyB = instance.wheels[i];
-      world.CreateJoint(joint_def);
+      var joint = world.createImpulseJoint(
+        RAPIER.JointData.revolute(
+          { x: randvertex.x, y: randvertex.y },
+          { x: 0, y: 0 }
+        ),
+        instance.chassis,
+        instance.wheels[i],
+        true
+      );
+
+      // Force-based velocity motor: damping chosen so the initial torque
+      // matches the old Box2D maxMotorTorque.
+      joint.configureMotorModel(RAPIER.MotorModel.ForceBased);
+      joint.configureMotorVelocity(
+        -constants.motorSpeed,
+        torque / Math.abs(constants.motorSpeed)
+      );
     }
 
     return instance;
@@ -286,67 +300,67 @@ function createNormal(prop, generator) {
   function createChassis(world, vertexs, density) {
 
     var vertex_list = new Array();
-    vertex_list.push(new b2Vec2(vertexs[0], 0));
-    vertex_list.push(new b2Vec2(vertexs[1], vertexs[2]));
-    vertex_list.push(new b2Vec2(0, vertexs[3]));
-    vertex_list.push(new b2Vec2(-vertexs[4], vertexs[5]));
-    vertex_list.push(new b2Vec2(-vertexs[6], 0));
-    vertex_list.push(new b2Vec2(-vertexs[7], -vertexs[8]));
-    vertex_list.push(new b2Vec2(0, -vertexs[9]));
-    vertex_list.push(new b2Vec2(vertexs[10], -vertexs[11]));
+    vertex_list.push({ x: vertexs[0], y: 0 });
+    vertex_list.push({ x: vertexs[1], y: vertexs[2] });
+    vertex_list.push({ x: 0, y: vertexs[3] });
+    vertex_list.push({ x: -vertexs[4], y: vertexs[5] });
+    vertex_list.push({ x: -vertexs[6], y: 0 });
+    vertex_list.push({ x: -vertexs[7], y: -vertexs[8] });
+    vertex_list.push({ x: 0, y: -vertexs[9] });
+    vertex_list.push({ x: vertexs[10], y: -vertexs[11] });
 
-    var body_def = new b2BodyDef();
-    body_def.type = b2Body.b2_dynamicBody;
-    body_def.position.Set(0.0, 4.0);
+    var body = world.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic().setTranslation(0.0, 4.0)
+    );
 
-    var body = world.CreateBody(body_def);
-
-    createChassisPart(body, vertex_list[0], vertex_list[1], density);
-    createChassisPart(body, vertex_list[1], vertex_list[2], density);
-    createChassisPart(body, vertex_list[2], vertex_list[3], density);
-    createChassisPart(body, vertex_list[3], vertex_list[4], density);
-    createChassisPart(body, vertex_list[4], vertex_list[5], density);
-    createChassisPart(body, vertex_list[5], vertex_list[6], density);
-    createChassisPart(body, vertex_list[6], vertex_list[7], density);
-    createChassisPart(body, vertex_list[7], vertex_list[0], density);
+    var parts = [];
+    for (var i = 0; i < vertex_list.length; i++) {
+      var next = (i + 1) % vertex_list.length;
+      createChassisPart(world, body, vertex_list[i], vertex_list[next], density);
+      parts.push([vertex_list[i], vertex_list[next], { x: 0, y: 0 }]);
+    }
 
     body.vertex_list = vertex_list;
+    body.parts = parts;
 
     return body;
   }
 
 
-  function createChassisPart(body, vertex1, vertex2, density) {
-    var vertex_list = new Array();
-    vertex_list.push(vertex1);
-    vertex_list.push(vertex2);
-    vertex_list.push(b2Vec2.Make(0, 0));
-    var fix_def = new b2FixtureDef();
-    fix_def.shape = new b2PolygonShape();
-    fix_def.density = density;
-    fix_def.friction = 10;
-    fix_def.restitution = 0.2;
-    fix_def.filter.groupIndex = -1;
-    fix_def.shape.SetAsArray(vertex_list, 3);
+  function createChassisPart(world, body, vertex1, vertex2, density) {
+    var a = vertex1, b = vertex2, c = { x: 0, y: 0 };
+    // Keep triangle winding CCW so Rapier computes positive mass.
+    if ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) < 0) {
+      var tmp = b;
+      b = c;
+      c = tmp;
+    }
 
-    body.CreateFixture(fix_def);
+    var collider = RAPIER.ColliderDesc.triangle(a, b, c)
+      .setDensity(density)
+      .setFriction(10)
+      .setRestitution(0.2)
+      .setCollisionGroups(CAR_COLLISION_GROUPS);
+
+    world.createCollider(collider, body);
   }
 
   function createWheel(world, radius, density) {
-    var body_def = new b2BodyDef();
-    body_def.type = b2Body.b2_dynamicBody;
-    body_def.position.Set(0, 0);
+    var body = world.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0)
+    );
 
-    var body = world.CreateBody(body_def);
+    var collider = RAPIER.ColliderDesc.ball(radius)
+      .setDensity(density)
+      .setFriction(1)
+      .setRestitution(0.2)
+      .setCollisionGroups(CAR_COLLISION_GROUPS);
 
-    var fix_def = new b2FixtureDef();
-    fix_def.shape = new b2CircleShape(radius);
-    fix_def.density = density;
-    fix_def.friction = 1;
-    fix_def.restitution = 0.2;
-    fix_def.filter.groupIndex = -1;
+    world.createCollider(collider, body);
 
-    body.CreateFixture(fix_def);
+    body.radius = radius;
+    body.density = density;
+
     return body;
   }
 
@@ -382,7 +396,7 @@ function createNormal(prop, generator) {
     }
 
     // check health
-    var position = worldConstruct.chassis.GetPosition();
+    var position = worldConstruct.chassis.translation();
     // check if car reached end of the path
     var nextState = {
       frames: state.frames + 1,
@@ -401,7 +415,7 @@ function createNormal(prop, generator) {
       return nextState;
     }
     nextState.health = state.health - 1;
-    if (Math.abs(worldConstruct.chassis.GetLinearVelocity().x) < 0.001) {
+    if (Math.abs(worldConstruct.chassis.linvel().x) < 0.001) {
       nextState.health -= 5;
     }
     return nextState;
@@ -711,10 +725,11 @@ function createNormal(prop, generator) {
    * ------------------------------------------------------------------------- */
 
   function ghost_get_frame(car) {
+    var pos = car.chassis.translation();
     var out = {
       chassis: ghost_get_chassis(car.chassis),
       wheels: [],
-      pos: { x: car.chassis.GetPosition().x, y: car.chassis.GetPosition().y }
+      pos: { x: pos.x, y: pos.y }
     };
 
     for (var i = 0; i < car.wheels.length; i++) {
@@ -727,42 +742,23 @@ function createNormal(prop, generator) {
   function ghost_get_chassis(c) {
     var gc = [];
 
-    for (var f = c.GetFixtureList(); f; f = f.m_next) {
-      var s = f.GetShape();
-
-      var p = {
-        vtx: [],
-        num: 0
-      }
-
-      p.num = s.m_vertexCount;
-
-      for (var i = 0; i < s.m_vertexCount; i++) {
-        p.vtx.push(c.GetWorldPoint(s.m_vertices[i]));
-      }
-
-      gc.push(p);
+    for (var i = 0; i < c.parts.length; i++) {
+      var part = c.parts[i];
+      gc.push({
+        vtx: part.map(function (p) { return bodyWorldPoint(c, p); }),
+        num: 3
+      });
     }
 
     return gc;
   }
 
   function ghost_get_wheel(w) {
-    var gw = [];
-
-    for (var f = w.GetFixtureList(); f; f = f.m_next) {
-      var s = f.GetShape();
-
-      var c = {
-        pos: w.GetWorldPoint(s.m_p),
-        rad: s.m_radius,
-        ang: w.m_sweep.a
-      }
-
-      gw.push(c);
-    }
-
-    return gw;
+    return [{
+      pos: bodyWorldPoint(w, { x: 0, y: 0 }),
+      rad: w.radius,
+      ang: w.rotation()
+    }];
   }
 
 
@@ -940,14 +936,21 @@ function createNormal(prop, generator) {
    * ------------------------------------------------------------------------- */
 
 
+  function bodyWorldPoint(body, p) {
+    var t = body.translation();
+    var a = body.rotation();
+    var c = Math.cos(a), s = Math.sin(a);
+    return { x: t.x + c * p.x - s * p.y, y: t.y + s * p.x + c * p.y };
+  }
+
   function cw_drawVirtualPoly(ctx, body, vtx, n_vtx) {
     // set strokestyle and fillstyle before call
     // call beginPath before call
 
-    var p0 = body.GetWorldPoint(vtx[0]);
+    var p0 = bodyWorldPoint(body, vtx[0]);
     ctx.moveTo(p0.x, p0.y);
     for (var i = 1; i < n_vtx; i++) {
-      var p = body.GetWorldPoint(vtx[i]);
+      var p = bodyWorldPoint(body, vtx[i]);
       ctx.lineTo(p.x, p.y);
     }
     ctx.lineTo(p0.x, p0.y);
@@ -960,8 +963,9 @@ function createNormal(prop, generator) {
 
 
 
-  function cw_drawCircle(ctx, body, center, radius, angle, color) {
-    var p = body.GetWorldPoint(center);
+  function cw_drawCircle(ctx, body, center, radius, color) {
+    var p = bodyWorldPoint(body, center);
+    var angle = body.rotation();
     ctx.fillStyle = color;
 
     ctx.beginPath();
@@ -997,20 +1001,25 @@ function createNormal(prop, generator) {
 
     outer_loop:
     for (k; k < cw_floorTiles.length; k++) {
-      var b = cw_floorTiles[k];
-      for (var f = b.GetFixtureList(); f; f = f.m_next) {
-        var s = f.GetShape();
-        var shapePosition = b.GetWorldPoint(s.m_vertices[0]).x;
-        if ((shapePosition > (camera_x - 5)) && (shapePosition < (camera_x + 10))) {
-          cw_drawVirtualPoly(ctx, b, s.m_vertices, s.m_vertexCount);
-        }
-        if (shapePosition > camera_x + 10) {
-          break outer_loop;
-        }
+      var tile = cw_floorTiles[k];
+      var shapePosition = tile.worldVerts[0].x;
+      if ((shapePosition > (camera_x - 5)) && (shapePosition < (camera_x + 10))) {
+        cw_drawWorldPoly(ctx, tile.worldVerts);
+      }
+      if (shapePosition > camera_x + 10) {
+        break outer_loop;
       }
     }
     ctx.fill();
     ctx.stroke();
+  }
+
+  function cw_drawWorldPoly(ctx, vtx) {
+    ctx.moveTo(vtx[0].x, vtx[0].y);
+    for (var i = 1; i < vtx.length; i++) {
+      ctx.lineTo(vtx[i].x, vtx[i].y);
+    }
+    ctx.lineTo(vtx[0].x, vtx[0].y);
   }
 
 
@@ -1188,12 +1197,9 @@ function createNormal(prop, generator) {
 
     for (var i = 0; i < wheels.length; i++) {
       var b = wheels[i];
-      for (var f = b.GetFixtureList(); f; f = f.m_next) {
-        var s = f.GetShape();
-        var color = Math.round(255 - (255 * (f.m_density - wheelMinDensity)) / wheelDensityRange).toString();
-        var rgbcolor = "rgb(" + color + "," + color + "," + color + ")";
-        cw_drawCircle(ctx, b, s.m_p, s.m_radius, b.m_sweep.a, rgbcolor);
-      }
+      var color = Math.round(255 - (255 * (b.density - wheelMinDensity)) / wheelDensityRange).toString();
+      var rgbcolor = "rgb(" + color + "," + color + "," + color + ")";
+      cw_drawCircle(ctx, b, { x: 0, y: 0 }, b.radius, rgbcolor);
     }
 
     if (myCar.is_elite) {
@@ -1207,9 +1213,8 @@ function createNormal(prop, generator) {
 
     var chassis = myCar.car.car.chassis;
 
-    for (f = chassis.GetFixtureList(); f; f = f.m_next) {
-      var cs = f.GetShape();
-      cw_drawVirtualPoly(ctx, chassis, cs.m_vertices, cs.m_vertexCount);
+    for (var p = 0; p < chassis.parts.length; p++) {
+      cw_drawVirtualPoly(ctx, chassis, chassis.parts[p], 3);
     }
     ctx.fill();
     ctx.stroke();
@@ -1255,7 +1260,7 @@ function createNormal(prop, generator) {
   }
 
   cw_Car.prototype.getPosition = function () {
-    return this.car.car.chassis.GetPosition();
+    return this.car.car.chassis.translation();
   }
 
   cw_Car.prototype.kill = function (currentRunner, constants) {
@@ -1304,7 +1309,10 @@ function createNormal(prop, generator) {
 
   function setupScene(world_def) {
 
-    var world = new b2World(world_def.gravity, world_def.doSleep);
+    var world = new RAPIER.World({ x: 0, y: world_def.gravity.y });
+    world.timestep = 1 / world_def.box2dfps;
+    world.numSolverIterations = 8;
+
     var floorTiles = cw_createFloor(
       world,
       world_def.floorseed,
@@ -1316,10 +1324,7 @@ function createNormal(prop, generator) {
     var last_tile = floorTiles[
       floorTiles.length - 1
     ];
-    var last_fixture = last_tile.GetFixtureList();
-    var tile_position = last_tile.GetWorldPoint(
-      last_fixture.GetShape().m_vertices[3]
-    );
+    var tile_position = last_tile.worldVerts[3];
     var finishLine = tile_position.x + 5;
     world.finishLine = finishLine;
     return {
@@ -1331,7 +1336,7 @@ function createNormal(prop, generator) {
 
   function cw_createFloor(world, floorseed, dimensions, maxFloorTiles, mutable_floor) {
     var last_tile = null;
-    var tile_position = new b2Vec2(-5, 0);
+    var tile_position = { x: -5, y: 0 };
     var cw_floorTiles = [];
     Math.seedrandom(floorseed);
     for (var k = 0; k < maxFloorTiles; k++) {
@@ -1347,36 +1352,44 @@ function createNormal(prop, generator) {
         );
       }
       cw_floorTiles.push(last_tile);
-      var last_fixture = last_tile.GetFixtureList();
-      tile_position = last_tile.GetWorldPoint(last_fixture.GetShape().m_vertices[3]);
+      tile_position = last_tile.worldVerts[3];
     }
     return cw_floorTiles;
   }
 
 
   function cw_createFloorTile(world, dim, position, angle) {
-    var body_def = new b2BodyDef();
+    var body = world.createRigidBody(
+      RAPIER.RigidBodyDesc.fixed().setTranslation(position.x, position.y)
+    );
 
-    body_def.position.Set(position.x, position.y);
-    var body = world.CreateBody(body_def);
-    var fix_def = new b2FixtureDef();
-    fix_def.shape = new b2PolygonShape();
-    fix_def.friction = 0.5;
+    var collider = RAPIER.ColliderDesc.cuboid(dim.x / 2, dim.y / 2)
+      .setTranslation(dim.x / 2, -dim.y / 2)
+      .setRotation(angle)
+      .setFriction(0.5)
+      .setCollisionGroups(FLOOR_COLLISION_GROUPS);
+
+    world.createCollider(collider, body);
 
     var coords = new Array();
-    coords.push(new b2Vec2(0, 0));
-    coords.push(new b2Vec2(0, -dim.y));
-    coords.push(new b2Vec2(dim.x, -dim.y));
-    coords.push(new b2Vec2(dim.x, 0));
+    coords.push({ x: 0, y: 0 });
+    coords.push({ x: 0, y: -dim.y });
+    coords.push({ x: dim.x, y: -dim.y });
+    coords.push({ x: dim.x, y: 0 });
 
-    var center = new b2Vec2(0, 0);
+    var center = { x: 0, y: 0 };
 
     var newcoords = cw_rotateFloorTile(coords, center, angle);
+    var worldVerts = newcoords.map(function (p) {
+      return { x: position.x + p.x, y: position.y + p.y };
+    });
 
-    fix_def.shape.SetAsArray(newcoords);
-
-    body.CreateFixture(fix_def);
-    return body;
+    return {
+      body: body,
+      verts: newcoords,
+      worldVerts: worldVerts,
+      position: position
+    };
   }
 
   function cw_rotateFloorTile(coords, center, angle) {
@@ -1400,7 +1413,7 @@ function createNormal(prop, generator) {
 
     var scene = setupScene(world_def);
     world_def.finishLine = scene.finishLine;
-    scene.world.Step(1 / world_def.box2dfps, 20, 20);
+    scene.world.step();
     var cars = defs.map((def, i) => {
       return {
         index: i,
@@ -1417,7 +1430,7 @@ function createNormal(prop, generator) {
         if (alivecars.length === 0) {
           throw new Error("no more cars");
         }
-        scene.world.Step(1 / world_def.box2dfps, 20, 20);
+        scene.world.step();
         listeners.preCarStep();
         alivecars = alivecars.filter(function (car) {
           car.state = carRun.updateState(
@@ -1433,10 +1446,10 @@ function createNormal(prop, generator) {
 
           var world = scene.world;
           var worldCar = car.car;
-          world.DestroyBody(worldCar.chassis);
+          world.removeRigidBody(worldCar.chassis);
 
           for (var w = 0; w < worldCar.wheels.length; w++) {
-            world.DestroyBody(worldCar.wheels[w]);
+            world.removeRigidBody(worldCar.wheels[w]);
           }
 
           return false;
@@ -1528,10 +1541,10 @@ function createNormal(prop, generator) {
 
 
   var world_def = {
-    gravity: new b2Vec2(0.0, -9.81),
+    gravity: { x: 0.0, y: -9.81 },
     doSleep: true,
     floorseed: btoa(Math.seedrandom()),
-    tileDimensions: new b2Vec2(1.5, 0.15),
+    tileDimensions: { x: 1.5, y: 0.15 },
     maxFloorTiles: 200,
     mutable_floor: false,
     box2dfps: box2dfps,
@@ -1727,7 +1740,7 @@ function createNormal(prop, generator) {
   function cw_drawMiniMap() {
     var floorTiles = currentRunner.scene.floorTiles;
     var last_tile = null;
-    var tile_position = new b2Vec2(-5, 0);
+    var tile_position = { x: -5, y: 0 };
     var floorChanged = (lastFloorSeed !== world_def.floorseed);
     lastFloorSeed = world_def.floorseed;
     if (floorChanged) {
@@ -1740,9 +1753,7 @@ function createNormal(prop, generator) {
     minimapctx.moveTo(0, 35 * minimapscale);
     for (var k = 0; k < floorTiles.length; k++) {
       last_tile = floorTiles[k];
-      var last_fixture = last_tile.GetFixtureList();
-      var last_world_coords = last_tile.GetWorldPoint(last_fixture.GetShape().m_vertices[3]);
-      tile_position = last_world_coords;
+      tile_position = last_tile.worldVerts[3];
       minimapctx.lineTo((tile_position.x + 5) * minimapscale, (-tile_position.y + 35) * minimapscale);
     }
     minimapctx.stroke();
@@ -2187,11 +2198,10 @@ function createNormal(prop, generator) {
   }
 
   function cw_setGravity(choice) {
-    world_def.gravity = new b2Vec2(0.0, -parseFloat(choice));
-    var world = currentRunner.scene.world
-    // CHECK GRAVITY CHANGES
-    if (world.GetGravity().y != world_def.gravity.y) {
-      world.SetGravity(world_def.gravity);
+    world_def.gravity = { x: 0, y: -parseFloat(choice) };
+    var world = currentRunner.scene.world;
+    if (world.gravity.y != world_def.gravity.y) {
+      world.gravity = { x: 0, y: world_def.gravity.y };
     }
   }
 
@@ -2202,7 +2212,12 @@ function createNormal(prop, generator) {
 // Expose to global scope for inline onclick handlers in index.html
   window.cw_setCameraTarget = cw_setCameraTarget;
 
-  cw_init();
+  RAPIER.init().then(function () {
+    cw_init();
+  }).catch(function (err) {
+    console.error(err);
+    alert("Rapier 初始化失败：" + err);
+  });
 
 
 })();
