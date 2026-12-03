@@ -321,8 +321,6 @@ function createNormal(prop, generator) {
       RAPIER.RigidBodyDesc.dynamic().setTranslation(0.0, 4.0).setCcdEnabled(true)
     );
 
-    body.density = density;
-
     var parts = [];
     for (var i = 0; i < vertex_list.length; i++) {
       var next = (i + 1) % vertex_list.length;
@@ -1189,8 +1187,6 @@ function createNormal(prop, generator) {
 
     var wheelMinDensity = car_constants.wheelMinDensity
     var wheelDensityRange = car_constants.wheelDensityRange
-    var chassisMinDensity = car_constants.chassisMinDensity
-    var chassisDensityRange = car_constants.chassisDensityRange
 
     if (!myCar.alive) {
       return;
@@ -1218,16 +1214,11 @@ function createNormal(prop, generator) {
 
     if (myCar.is_elite) {
       ctx.strokeStyle = "#3F72AF";
+      ctx.fillStyle = "#DBE2EF";
     } else {
       ctx.strokeStyle = "#F7C873";
+      ctx.fillStyle = "#FAEBCD";
     }
-
-    // Denser chassis -> darker body, as described in the genome docs.
-    var chassisShade = Math.round(
-      255 - (255 * (chassis.density - chassisMinDensity)) / chassisDensityRange
-    );
-    chassisShade = Math.max(0, Math.min(255, chassisShade));
-    ctx.fillStyle = "rgb(" + chassisShade + "," + chassisShade + "," + chassisShade + ")";
     ctx.beginPath();
 
     for (var p = 0; p < chassis.parts.length; p++) {
