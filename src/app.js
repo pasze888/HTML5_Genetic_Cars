@@ -14,6 +14,9 @@ import RAPIER from '../lib/rapier2d-compat.js';
   // High enough that every possible genome clears the floor at spawn.
   var CHASSIS_START_Y = 2.0;
 
+  // Record ghost replays every N physics steps instead of every step.
+  var REPLAY_FRAME_SKIP = 2;
+
   /* -------------------------------------------------------------------------
    * machine-learning/random.js
    * ------------------------------------------------------------------------- */
@@ -1861,7 +1864,9 @@ function createNormal(prop, generator) {
     var car = carMap.get(carInfo);
     var position = car.getPosition();
 
-    ghost_add_replay_frame(car.replay, car.car.car);
+    if (uiTick % REPLAY_FRAME_SKIP === 0) {
+      ghost_add_replay_frame(car.replay, car.car.car);
+    }
 
     if (position.x > leaderPosition.x) {
       leaderPosition = position;
@@ -2095,7 +2100,10 @@ function createNormal(prop, generator) {
       toggleDisplay();
     }
     cw_pauseSimulation();
-    cw_ghostReplayInterval = setInterval(cw_drawGhostReplay, Math.round(1000 / screenfps));
+    cw_ghostReplayInterval = setInterval(
+      cw_drawGhostReplay,
+      Math.round(1000 / (screenfps / REPLAY_FRAME_SKIP))
+    );
   }
 
   function cw_stopGhostReplay() {
