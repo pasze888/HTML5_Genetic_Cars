@@ -11,6 +11,9 @@ import RAPIER from '../lib/rapier2d-compat.js';
   var CAR_COLLISION_GROUPS = (0x0002 << 16) | 0x0001;
   var FLOOR_COLLISION_GROUPS = (0x0001 << 16) | 0xFFFF;
 
+  // High enough that every possible genome clears the floor at spawn.
+  var CHASSIS_START_Y = 2.0;
+
   /* -------------------------------------------------------------------------
    * machine-learning/random.js
    * ------------------------------------------------------------------------- */
@@ -260,7 +263,7 @@ function createNormal(prop, generator) {
     // Spawn each wheel exactly at its chassis anchor. Creating it at the
     // world origin leaves a large initial joint error, which Rapier resolves
     // with a single huge impulse and launches the car.
-    var chassisStartY = 4.0;
+    var chassisStartY = CHASSIS_START_Y;
 
     instance.wheels = [];
     for (i = 0; i < wheelCount; i++) {
@@ -318,7 +321,7 @@ function createNormal(prop, generator) {
     vertex_list.push({ x: vertexs[10], y: -vertexs[11] });
 
     var body = world.createRigidBody(
-      RAPIER.RigidBodyDesc.dynamic().setTranslation(0.0, 4.0).setCcdEnabled(true)
+      RAPIER.RigidBodyDesc.dynamic().setTranslation(0.0, CHASSIS_START_Y).setCcdEnabled(true)
     );
 
     var parts = [];
